@@ -5,6 +5,20 @@ F.CSA313 Программ хангамжийн чанарын баталгаа �
 Кино театрын тасалбарын үнийн логик (TicketPricing) — спецификацитай,
 гэхдээ хэрэгжүүлэлтэд ХЭД ХЭДЭН алдаа нуугдсан.
 
+Оюутны нэр: Ё.Болормаа
+Оюутны код: B222270050
+
+# Орчин
+
+openjdk version "17.0.21.0.3" 2026-10-24
+OpenJDK Runtime Environment (build 17.0.21.0.3+1-1-26.04.1-Ubuntu)
+OpenJDK 64-Bit Server VM (build 17.0.21.0.3+1-1-26.04.1-Ubuntu, mixed mode, sharing)
+[1mApache Maven 3.9.12[m
+Maven home: /usr/share/maven
+Java version: 17.0.21.0.3, vendor: Ubuntu, runtime: /usr/lib/jvm/java-17-openjdk-amd64
+Default locale: en_US, platform encoding: UTF-8
+OS name: "linux", version: "7.0.0-42-generic", arch: "amd64", family: "unix"
+
 ## Урсгал
 
 1. **Тест дизайн** — `test-design.md`-д EP/BVA хүснэгт бөглөх
@@ -13,11 +27,76 @@ F.CSA313 Программ хангамжийн чанарын баталгаа �
 4. **PR #2** — PIT mutation score хэмжиж сайжруулах
 5. **Review** — `review-checklist.md`-ээр
 
-## Командууд
+## Тест дизайн
 
-```bash
-mvn verify                                     # 3 хаалга: checkstyle + тест + хамралт(80%)
-mvn test-compile org.pitest:pitest-maven:mutationCoverage   # тайлан: target/pit-reports/index.html (test-compile-гүй бол «No mutations found»)
-```
+Кодоос өмнө бөглөсөн: [test-design.md](test-design.md). Энэ нь PR #1-ийн эхний
+commit (`docs: fill test-design.md ...`) бөгөөд тестүүдээс өмнө орсон. Үүнийг
+`git log`-оор шалгаж болно. Дизайнд 6 EP анги (basePrice), 8 EP анги (finalPrice),
+BVA зааг утгууд ба 39 тохиолдолтой төлөвлөгөө багтсан.
 
-Дэлгэрэнгүйг лабораторийн удирдамжаас харна уу.
+## Branch protection
+
+`main` дээр ruleset идэвхтэй: PR шаардлагатай, `build` status check шаардлагатай,
+force push хориотой, bypass жагсаалт хоосон. Шууд push татгалзагдсан нотолгоо:
+`results/direct-push-rejected.txt` (`GH013: Repository rule violations`).
+
+## Олдсон алдаанууд
+
+Starter-ийн 8 тестэд нэмж `@ParameterizedTest` + `@CsvSource`-той 38 тохиолдол
+нэмсэн (нийт 46 тест). Эхний ажиллуулалтад 14 тест унасан
+(`results/mvn-test-red.txt`). Эдгээр нь кодын 3 өөр байрлалын алдаанаас гарсан.
+
+| № | Мөр / код (анхны) | Спецификаци юу гэдэг | Баригч тест | Төрөл |
+|---|---|---|---|---|
+| 1 | `TicketPricing.java:36` `if (age <= 6)` | 0-5 нас үнэгүй, 6 нас хүүхэд (5000) | `basePriceAtBoundaries:88` — `expected: <5000> but was: <0>` | Зааг (off-by-one) |
+| 2 | `TicketPricing.java:42` `if (age > 65)` | 65-120 нас ахмад (4000) | `basePriceAtBoundaries:88` — `expected: <4000> but was: <10000>` | Зааг (`>` vs `>=`) |
+| 3 | `TicketPricing.java:55` `price + price / 20` | Амралтын өдөр 20% нэмэгдэл | `finalPriceWeekendSurcharge:136` — `expected: <12000> but was: <10500>` | Тогтмол (5% vs 20%) |
+
+14 тест унасан ч алдаа 3 байна. Алдаа 3 нь амралтын өдрийн бүх тестийг унагаасан
+(жишээ нь `finalPriceSurchargeThenDiscount:149` — `expected: <10200> but was: <8925>`).
+Алдаа 1 нь `finalPriceAgeBoundariesOnWeekend`-д `expected: <6000> but was: <0>`,
+алдаа 2 нь `expected: <4800> but was: <10500>` болж давхар илэрсэн.
+
+Алдаа бүрийг тусдаа commit-оор, зөвхөн `src/main`-д өөрчлөлт хийж засаж
+(`fix: bug #1`, `#2`, `#3`), дараа нь `mvn -B clean verify` ногоон болсон
+(`results/mvn-verify-fixed.txt`). PR #1-ийн Checks дээр улаанаас ногоон болсон.
+
+
+## PIT (mutation testing)
+
+| Үе | Үр дүн | Файл |
+|---|---|---|
+| Эхлэл (starter-ийн 8 тест) | Generated 31 mutations Killed 23 (74%) | `results/pit-start.txt` |
+| PR #2 өмнө (46 тест, засвартай код) | Generated 31 mutations Killed 31 (100%) | `results/pit-before.txt` |
+| PR #2 дараа | Generated 31 mutations Killed 31 (100%) | `results/pit-after.txt` |
+
+PR #1-ийн зааг тестүүд бүх 31 мутантыг аль хэдийн алсан, амьд мутант үлдээгүй
+тул PR #2-д шинэ тест нэмэх шаардлагагүй болсон. Starter-ийн 8 тест 23 мутант
+алсан бол үлдсэн 8 нь харьцуулах операторууд (`<=`, `>=`, `>`, `<`) болон
+арифметикийн заагууд дээр амьд байсан. Эдгээрийг заагийн тестүүд (5/6, 17/18,
+64/65, 120/121, groupSize 9/10, амралт + бүлгийн хослол) алсан. Хамралт эхнээс нь
+100% (18/18 мөр) байсан тул mutation score нь хамралтаас өөр зүйл хэмжиж байгааг харуулсан.
+
+## Review
+
+`review-checklist.md`-ийн чиглэлээр өөрийн PR #1 дээр self-review хийж, inline
+сэтгэгдэл бичсэн (тестийн хамрах хүрээ, спецификацийн зөв байдал, нэршил).
+Сэтгэгдлүүд PR #1-ийн Files changed хэсэгт харагдана.
+
+## Дүгнэлт
+
+Спецификациас гаргасан EP ба BVA тестүүд 3 алдааг барьсан: заагийн харьцуулалтын
+хоёр алдаа (`<= 6`, `> 65`) нь BVA-аар, амралтын нэмэгдлийн тогтмолын алдаа
+(5% vs 20%) нь хүлээгдэх утгыг спецификациас гараар тооцсон тестээр илэрсэн.
+Starter-ийн 8 "ногоон" тест юу ч олоогүй, учир нь тэд бүгд ангийн дундаас
+(3, 12, 30, 70 нас) утга авсан бөгөөд алдаа зөвхөн ангиудын заагт байсан.
+`weekendCostsMore` тест нь зөвхөн "илүү үнэтэй" гэсэн чиглэлийг шалгасан сул assert
+тул 5%-ийн нэмэгдлийг ч зөвшөөрч байсан. Хамралт эхнээс нь 100% байсан ч mutation
+score 74% байсан нь хамралт нь мөр ажилласныг, mutation score нь тест үр дүнг
+шалгаж байгааг хэмждэг гэдгийг харуулсан. Хамралт өндөр байсан ч код алдаатай
+байсан тул хамралтыг чанарын хэмжүүр болгон ганцаарчилж хэрэглэж болохгүй. Тест
+дизайныг кодоос өмнө хийснээр кодын зан төлөвийг "үнэн" гэж андуурах эрсдэлээс
+сэргийлсэн. Улаан CI-г зориудаар үлдээж, дараа нь алдаа бүрийг тусдаа commit-оор
+зассан. Бодит ажилд спецификаци, зааг тестүүд, PR дахь ногоон CI, mutation testing гэсэн дарааллыг
+branch protection-той хамт хэрэглэвэл алдаа үйлдвэрлэлд хүрэхээс өмнө баригдана.
+
